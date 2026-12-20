@@ -56,6 +56,19 @@ function createGateway() {
 }
 
 describe('RpcGateway RPC timeouts', () => {
+    it('uses the shared App Server RPCs with isolated DCL model discovery', async () => {
+        const { gateway, calls, timeouts } = createGateway()
+        await gateway.spawnSession('machine-1', '/repo', 'dcl')
+        expect(timeouts[0]).toBe(60_000)
+        expect(JSON.parse(calls[0].params).agent).toBe('dcl')
+        await gateway.listCodexModelsForMachine('machine-1', 'dcl')
+        await gateway.listCodexModelsForMachine('machine-1')
+        expect(calls.slice(1).map(call => [call.method, JSON.parse(call.params)])).toEqual([
+            [`machine-1:${RPC_METHODS.ListCodexModels}`, { flavor: 'dcl' }],
+            [`machine-1:${RPC_METHODS.ListCodexModels}`, {}]
+        ])
+    })
+
     it('allows Codex startup and preflight to finish before the outer RPC expires', async () => {
         const { gateway, timeouts } = createGateway()
         await gateway.spawnSession('machine-1', 'C:\\workspace', 'codex')

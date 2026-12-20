@@ -42,18 +42,20 @@ async function freePort(): Promise<number> {
 /** One ordinary CLI execution owns one private engine, with concurrent frontends. */
 export async function runSharedRuntime(options: SharedLaunchOptions, onReady?: (ready: RuntimeReady) => void, abortSignal?: AbortSignal): Promise<void> {
     abortSignal?.throwIfAborted();
-    const command = resolveSharedCodex();
+    const flavor = options.flavor ?? 'codex';
+    const command = resolveSharedCodex(flavor);
     const launch = sharedLaunchConfig(options, options.workingDirectory ?? process.cwd());
     const id = randomUUID();
-    await mkdir(codexHome(), { recursive: true, mode: 0o700 });
-    const home = await realpath(codexHome());
+    const directory = codexHome(flavor);
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    const home = await realpath(directory);
     await mkdir(runtimeDirectory(), { recursive: true, mode: 0o700 });
     // Unix sockaddr_un has a small path limit; don't nest sockets under CODEX_HOME.
     const sockets = await mkdtemp(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'hapi-cx-')); await chmod(sockets, 0o700);
     const token = randomBytes(32).toString('hex');
     const upstream = process.platform === 'win32' ? `ws://127.0.0.1:${await freePort()}` : `unix://${join(sockets, 'engine.sock')}`;
     const upstreamToken = process.platform === 'win32' ? randomBytes(32).toString('hex') : undefined;
-    const env: NodeJS.ProcessEnv = { ...process.env, CODEX_HOME: home };
+    const env: NodeJS.ProcessEnv = { ...process.env, [flavor === 'dcl' ? 'DEEPSEEK_CODE_DATA_DIR' : 'CODEX_HOME']: home };
     // Every thread injects its own identity. A launch from another agent must not inherit that root's identity.
     delete env.HAPI_SESSION_ID;
     let server: ChildProcess | undefined;
@@ -75,7 +77,7 @@ export async function runSharedRuntime(options: SharedLaunchOptions, onReady?: (
     const roots = new Map<string, SharedCodexRoot>();
     const prepared = new Set<SharedCodexRoot>();
     const reservations = new Map<string, Reservation>();
-    const runtime: CodexRuntimeRecord = { id, pid: process.pid, marker: getProcessStartMarker(process.pid) ?? '',
+    const runtime: CodexRuntimeRecord = { id, flavor, pid: process.pid, marker: getProcessStartMarker(process.pid) ?? '',
         endpoint: '', command: command.command, args: command.args, codexHome: home, hub: configuration.apiUrl, authHash: runtimeAuthHash(), sessions: {} };
     if (!runtime.marker) throw new Error('Cannot verify the runtime process generation');
     let writes = Promise.resolve();
@@ -173,7 +175,7 @@ export async function runSharedRuntime(options: SharedLaunchOptions, onReady?: (
         // Seed the generated title before Shared Codex replays inherited history.
         // A historical change_title item must not replace this fork identity.
         const forkSummary = parent ? buildForkSessionSummary(parent.session.getMetadata()) : undefined;
-        const shared = { flavor: 'codex', startedBy: options.startedBy ?? 'terminal', workingDirectory: cwd,
+        const shared = { flavor, startedBy: options.startedBy ?? 'terminal', workingDirectory: cwd,
             exportSessionEnv: false, reportStarted: false, metadataOverrides: {
                 ...(forkSummary ? { summary: forkSummary } : {}),
                 capabilities: {
@@ -199,7 +201,7 @@ export async function runSharedRuntime(options: SharedLaunchOptions, onReady?: (
                 reservedSessionId,
                 agentState: { controlledByUser: false },
             });
-        const root = new SharedCodexRoot(bootstrap, { directory: join(runtimeDirectory(), 'queues'), generation: id, endpoint: upstream, token: upstreamToken,
+        const root = new SharedCodexRoot(bootstrap, { flavor, directory: join(runtimeDirectory(), 'queues'), generation: id, endpoint: upstream, token: upstreamToken,
             settingsFor: threadId => nativeSettings.get(threadId), create, end });
         prepared.add(root);
         try { assertRunning(); await root.prepare(); assertRunning(); return root; }
@@ -363,7 +365,7 @@ export async function runSharedRuntime(options: SharedLaunchOptions, onReady?: (
         }
         assertRunning();
         control.setTransportAbandonedHandler(reconnectControl);
-        await checkSharedCapabilities(control);
+        await checkSharedCapabilities(control, flavor);
         assertRunning();
         gateway = await startCodexGateway({ upstream, upstreamToken, path: process.platform === 'win32' ? undefined : join(sockets, 'clients.sock'), token,
             hooks: { before, after, disconnected: connection => {
@@ -386,7 +388,7 @@ export async function runSharedRuntime(options: SharedLaunchOptions, onReady?: (
             const response = record(await control.request('thread/list', { limit: 1, sortKey: 'updated_at', sortDirection: 'desc',
                 ...(!options.resumeAll ? { cwd: launch.cwd } : {}) }));
             options.resumeSessionId = string(record(Array.isArray(response.data) ? response.data[0] : undefined).id);
-            if (!options.resumeSessionId) throw new Error('No Codex session to resume');
+            if (!options.resumeSessionId) throw new Error(`No ${flavor === 'dcl' ? 'DeepSeek Code' : 'Codex'} session to resume`);
         }
         if (options.resumeSessionId) {
             const threadId = options.resumeSessionId;

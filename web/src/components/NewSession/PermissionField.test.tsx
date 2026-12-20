@@ -75,7 +75,7 @@ describe('PermissionField', () => {
     })
 
     it('offers every built-in agent with a permission select its native modes, not the YOLO toggle', () => {
-        for (const agent of ['agy', 'claude', 'codex', 'copilot', 'cursor', 'gemini', 'grok', 'kimi', 'opencode'] as const) {
+        for (const agent of ['agy', 'claude', 'codex', 'dcl', 'copilot', 'cursor', 'gemini', 'grok', 'kimi', 'opencode'] as const) {
             const { unmount } = renderField({ agent })
             expect(screen.getByRole('combobox')).toBeTruthy()
             expect(screen.queryByRole('checkbox')).toBeNull()

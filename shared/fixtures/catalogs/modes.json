@@ -135,6 +135,23 @@
                 "tone": "danger"
             }
         ],
+        "dcl": [
+            {
+                "label": "Default",
+                "mode": "default",
+                "tone": "neutral"
+            },
+            {
+                "label": "Read Only",
+                "mode": "read-only",
+                "tone": "warning"
+            },
+            {
+                "label": "Yolo",
+                "mode": "yolo",
+                "tone": "danger"
+            }
+        ],
         "dsh": [],
         "gemini": [
             {

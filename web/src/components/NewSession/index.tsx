@@ -6,6 +6,7 @@ import type { CodexDuplicateSessionGroup, CodexLocalSessionSummary, Machine, Ope
 import { CREATABLE_AGENT_FLAVORS, usesNativePermissionSelect, usesSharedPermissionModeState, getEffortRequestWireField, isEffortLaunchGatedBySelectedModel, getAgyModelChoices, splitAgyModelSelection, getClaudeEffortLevelsForModel, resolveClaudeEffortForModel } from '@hapi/protocol'
 import type { AgentAvailabilityEntry, CodexCollaborationMode, PermissionModeOf, Flavors, PermissionMode, CopilotAgentMode } from '@hapi/protocol'
 import { codexModelAdvertisesFastTier } from '@/components/AssistantChat/codexFastMode'
+import { isCodexAppServerFlavor } from '@hapi/protocol'
 import { usePlatform } from '@/hooks/usePlatform'
 import { useMachinePathsExists } from '@/hooks/useMachinePathsExists'
 import { useSpawnSession } from '@/hooks/mutations/useSpawnSession'
@@ -83,7 +84,7 @@ import {
     seedNewSessionFromPeerSpawnDefaults,
     isYoloStylePermissionMode,
 } from './preferences'
-import { resolvePermissionModeForFlavor } from '@hapi/protocol/peerSpawnDefaults'
+import { resolveDefaultPermissionMode, resolvePermissionModeForFlavor } from '@hapi/protocol/peerSpawnDefaults'
 import { SessionTypeSelector } from './SessionTypeSelector'
 import { PermissionField } from './PermissionField'
 import { CodexSessionSyncDialog } from '@/components/CodexSessionSyncDialog'
@@ -144,10 +145,8 @@ export function NewSession(props: {
     })
     // Hub permission mode for preferred-launch restore — read via ref so a
     // late getHubSettings resolve does not re-run the effect and wipe edits.
-    const hubPermissionModeRef = useRef(hubPeerSpawnDefaults?.permissionMode)
-    hubPermissionModeRef.current = hubPeerSpawnDefaults?.permissionMode
-    const hubModelsRef = useRef(hubPeerSpawnDefaults?.models)
-    hubModelsRef.current = hubPeerSpawnDefaults?.models
+    const hubDefaultsRef = useRef(hubPeerSpawnDefaults)
+    hubDefaultsRef.current = hubPeerSpawnDefaults
 
     const [machineId, setMachineId] = useState<string | null>(props.initialMachineId ?? null)
     const [directory, setDirectory] = useState(props.initialDirectory ?? '')
@@ -389,10 +388,7 @@ export function NewSession(props: {
             setAgent(seeded.agent)
         }
         const targetAgent: AgentType = applyHubAgent ? seeded.agent : agent
-        const remappedPermission = resolvePermissionModeForFlavor(
-            hubPeerSpawnDefaults.permissionMode,
-            targetAgent
-        )
+        const remappedPermission = resolveDefaultPermissionMode(targetAgent, hubPeerSpawnDefaults)
         if (!editedPermissionRef.current) {
             if (usesSharedPermissionModeState(targetAgent)) {
                 setNativePermissionMode(remappedPermission)
@@ -485,7 +481,8 @@ export function NewSession(props: {
     const codexModelsState = useCodexModels({
         api: props.api,
         machineId,
-        enabled: agent === 'codex' && Boolean(machineId)
+        flavor: isCodexAppServerFlavor(agent) ? agent : undefined,
+        enabled: isCodexAppServerFlavor(agent) && Boolean(machineId)
     })
     const [agySelectedModel, setAgySelectedModel] = useState<string | null>(null)
     // Whether the AGY model on screen is one the user picked here, as opposed to
@@ -523,7 +520,7 @@ export function NewSession(props: {
 
     useEffect(() => {
         if (
-            agent !== 'codex'
+            !isCodexAppServerFlavor(agent)
             || modelReasoningEffort === 'default'
             || !codexSupportedReasoningEfforts
             || codexSupportedReasoningEfforts.includes(modelReasoningEffort)
@@ -536,7 +533,7 @@ export function NewSession(props: {
 
     useEffect(() => {
         if (
-            agent !== 'codex'
+            !isCodexAppServerFlavor(agent)
             || model === 'auto'
             || codexModelsState.isLoading
             || codexModelsState.error
@@ -1081,7 +1078,7 @@ export function NewSession(props: {
         ) {
             return
         }
-        const hubModel = hubModelsRef.current?.opencode?.trim()
+        const hubModel = hubDefaultsRef.current?.models.opencode?.trim()
         const hubModelAdvertised = hubModel
             && opencodeModelsState.availableModels.some((candidate) => candidate.modelId === hubModel)
         const fallback = (hubModelAdvertised ? hubModel : null)
@@ -1120,11 +1117,11 @@ export function NewSession(props: {
         const preferred = resolvePreferredLaunchSettings(
             agent,
             savedLaunch,
-            hubPermissionModeRef.current
+            hubDefaultsRef.current ? resolveDefaultPermissionMode(agent, hubDefaultsRef.current) : undefined
         )
 
         // Model always seeds from the hub flavor default (Settings → Agents), never last-used.
-        const hubModel = hubModelsRef.current?.[agent]?.trim()
+        const hubModel = hubDefaultsRef.current?.models[agent]?.trim()
         const nextModel = agent === 'opencode' ? 'auto' : (hubModel || 'auto')
         setModel(nextModel)
         setCursorSelectedBase(agent === 'cursor' && hubModel ? hubModel : 'auto')
@@ -1135,7 +1132,7 @@ export function NewSession(props: {
             setNativePermissionMode(preferred.permissionMode ?? resolvePermissionModeForFlavor('default', agent))
         }
         if (agent === 'grok' && !editedPermissionRef.current) {
-            const hubMode = hubPermissionModeRef.current
+            const hubMode = hubDefaultsRef.current?.permissionMode
             if (
                 hubMode === 'default'
                 || hubMode === 'auto'
@@ -2284,7 +2281,7 @@ export function NewSession(props: {
     }
 
     const isLaunchPreferenceValidationPending =
-        (agent === 'codex'
+        (isCodexAppServerFlavor(agent)
             && (model !== 'auto' || modelReasoningEffort !== 'default')
             && codexModelsState.isLoading)
         || (agent === 'agy'
@@ -2573,7 +2570,7 @@ export function NewSession(props: {
                         agent={agent}
                         model={model}
                         options={
-                            agent === 'codex'
+                            isCodexAppServerFlavor(agent)
                                 ? codexModelOptions
                                 : agent === 'grok'
                                     ? grokModelOptions
@@ -2587,18 +2584,18 @@ export function NewSession(props: {
                         }
                         isDisabled={
                             isFormDisabled
-                            || (agent === 'codex' && Boolean(codexModelsState.error))
+                            || (isCodexAppServerFlavor(agent) && Boolean(codexModelsState.error))
                             || (agent === 'grok' && Boolean(grokModelsState.error))
                             || (agent === 'copilot' && Boolean(copilotModelsState.error))
                             || (agent === 'kimi' && Boolean(kimiModelsState.error))
                             || (agent === 'pi' && Boolean(piModelsState.error))
                         }
-                        isLoading={(agent === 'codex' && codexModelsState.isLoading)
+                        isLoading={(isCodexAppServerFlavor(agent) && codexModelsState.isLoading)
                             || (agent === 'grok' && grokModelsState.isLoading)
                             || (agent === 'copilot' && copilotModelsState.isLoading)
                             || (agent === 'kimi' && kimiModelsState.isLoading)
                             || (agent === 'pi' && piModelsState.isLoading)}
-                        error={agent === 'codex' && codexModelsState.error
+                        error={isCodexAppServerFlavor(agent) && codexModelsState.error
                             ? `${t('newSession.model.loadFailed')}: ${codexModelsState.error}`
                             : agent === 'grok' && grokModelsState.error
                                 ? `${t('newSession.model.loadFailed')}: ${grokModelsState.error}`
@@ -2623,11 +2620,11 @@ export function NewSession(props: {
                     onEffortChange={setEffort}
                     reasoningEffort={modelReasoningEffort}
                     onReasoningEffortChange={setModelReasoningEffort}
-                    isDisabled={isFormDisabled || (agent === 'codex' && codexModelsState.isLoading)}
+                    isDisabled={isFormDisabled || (isCodexAppServerFlavor(agent) && codexModelsState.isLoading)}
                     grokOptions={agent === 'grok' ? grokEffortOptions : undefined}
                     agyOptions={agyEffortOptions}
                     claudeOptions={claudeEffortOptions}
-                    codexReasoningOptions={agent === 'codex' ? codexReasoningEffortOptions : undefined}
+                    codexReasoningOptions={isCodexAppServerFlavor(agent) ? codexReasoningEffortOptions : undefined}
                     opencodeVariantOptions={agent === 'opencode' ? opencodeVariantOptions : undefined}
                     piSelectedModel={agent === 'pi' ? piSelectedModel : null}
                 />

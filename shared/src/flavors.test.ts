@@ -50,8 +50,17 @@ describe('flavor registry', () => {
     // The agent selectors list flavors in this order.
     test('AGENT_FLAVORS keeps its order', () => {
         expect([...AGENT_FLAVORS]).toEqual([
-            'agy', 'claude', 'codex', 'dsh', 'copilot', 'cursor', 'gemini', 'grok', 'kimi', 'opencode', 'pi'
+            'agy', 'claude', 'codex', 'dcl', 'dsh', 'copilot', 'cursor', 'gemini', 'grok', 'kimi', 'opencode', 'pi'
         ])
+    })
+
+    test('DCL has its own native identity and decision modes', () => {
+        const metadata = { flavor: 'dcl', machineId: 'm', codexSessionId: 'cx', codexRuntime: { bindingId: 'b' } }
+        expect(resolveNativeIdDedupIdentity(metadata)).toBeNull()
+        expect(resolveNativeIdDedupIdentity({ ...metadata, dclSessionId: 'thread' }))
+            .toEqual({ field: 'dclSessionId', value: 'thread', machineId: 'm', bindingId: 'b' })
+        expect(getPermissionModesForFlavor('dcl')).toEqual(['default', 'read-only', 'yolo'])
+        expect(getPermissionReplyStyle('dcl')).toBe('decision')
     })
 
     test.each(AGENT_FLAVORS)('%s is a known flavor', (flavor) => {
@@ -346,6 +355,7 @@ describe('native id declaration table', () => {
         ['agy', 'agySessionId', 'native-id', true, null, null, null, null],
         ['claude', 'claudeSessionId', 'native-id', true, 'claude', null, null, null],
         ['codex', 'codexSessionId', 'native-id', true, 'codex', 'codex', null, 'codex-runtime'],
+        ['dcl', 'dclSessionId', 'native-id', true, null, null, null, 'codex-runtime'],
         ['dsh', 'dshSessionId', 'confirmed-dsh', true, null, null, null, null],
         ['copilot', 'copilotSessionId', 'native-id', true, null, null, null, null],
         ['cursor', 'cursorSessionId', 'native-id', true, null, null, 'cursor', null],

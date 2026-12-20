@@ -960,7 +960,7 @@ describe('sessions routes', () => {
 
         expect(response.status).toBe(400)
         expect(await response.json()).toEqual({
-            error: 'Model reasoning effort is only supported for Codex, OpenCode, and DSH sessions'
+            error: 'Model reasoning effort is not supported for this session'
         })
         expect(applySessionConfigCalls).toEqual([])
     })
@@ -3404,18 +3404,19 @@ describe('per-flavor model and effort config gates', () => {
         effort: { effort: 'high' }
     }
     const FLAVORS = [
-        'agy', 'claude', 'codex', 'dsh', 'copilot', 'cursor',
+        'agy', 'claude', 'codex', 'dcl', 'dsh', 'copilot', 'cursor',
         'gemini', 'grok', 'kimi', 'opencode', 'pi', 'unknown', null
     ] as const
     const MODEL_CHANGE = new Set<string | null>([
-        'agy', 'claude', 'codex', 'dsh', 'copilot', 'cursor', 'gemini', 'grok', 'kimi', 'opencode', 'pi', null
+        'agy', 'claude', 'codex', 'dcl', 'dsh', 'copilot', 'cursor', 'gemini', 'grok', 'kimi', 'opencode', 'pi', null
     ])
     const EFFORT = new Set<string | null>([
         'agy', 'claude', 'copilot', 'grok', 'kimi', 'pi', null
     ])
-    const MRE = new Set<string | null>(['codex', 'opencode', 'dsh'])
+    const MRE = new Set<string | null>(['codex', 'dcl', 'opencode', 'dsh'])
     const MODEL_LOCAL_MESSAGES: Record<string, string> = {
         codex: 'Model selection can only be changed for remote Codex sessions',
+        dcl: 'Model selection can only be changed for remote DeepSeek Code sessions',
         cursor: 'Model selection can only be changed for remote Cursor sessions',
         grok: 'Model selection can only be changed for remote Grok sessions',
         claude: 'Model selection can only be changed for remote Claude sessions',
@@ -3440,7 +3441,7 @@ describe('per-flavor model and effort config gates', () => {
             return message ? { status: 409, error: message } : { status: 200 }
         }
         if (op === 'modelReasoningEffort') {
-            if (!MRE.has(flavor)) return { status: 400, error: 'Model reasoning effort is only supported for Codex, OpenCode, and DSH sessions' }
+            if (!MRE.has(flavor)) return { status: 400, error: 'Model reasoning effort is not supported for this session' }
             return local
                 ? { status: 409, error: 'Model reasoning effort can only be changed for remote sessions' }
                 : { status: 200 }

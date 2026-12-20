@@ -93,7 +93,7 @@ class CatalogTest {
     @Test
     fun `agent flavors match AGENT_FLAVORS and CREATABLE excludes gemini`() {
         assertEquals(
-            listOf("agy", "claude", "codex", "dsh", "copilot", "cursor", "gemini", "grok", "kimi", "opencode", "pi"),
+            listOf("agy", "claude", "codex", "dcl", "dsh", "copilot", "cursor", "gemini", "grok", "kimi", "opencode", "pi"),
             AgentFlavor.KNOWN.map { it.id }
         )
         assertFalse(AgentFlavor.CREATABLE.contains(AgentFlavor.Gemini))
@@ -102,6 +102,8 @@ class CatalogTest {
         assertEquals(AgentFlavor.Other("newagent"), AgentFlavor.from("newagent"))
         assertNull(AgentFlavor.from(null))
         assertTrue(AgentFlavor.isKnown("pi"))
+        assertEquals("DeepSeek Code", Flavors.label("dcl"))
+        assertEquals(listOf(PermissionMode.Default, PermissionMode.ReadOnly, PermissionMode.Yolo), PermissionModes.forFlavor("dcl"))
         assertFalse(AgentFlavor.isKnown("newagent"))
     }
 

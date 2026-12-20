@@ -1,5 +1,6 @@
 import {
     getCodexCollaborationModeOptions,
+    isCodexAppServerFlavor,
     getCopilotAgentModeOptions,
     getPermissionModeOptionsForFlavor,
     type CopilotAgentMode
@@ -1899,10 +1900,10 @@ export function HappyComposer(props: {
 
             if (showModelReasoningEffortSettings) {
                 // Codex cycles through concrete levels, starting at the reported default when unset.
-                const options = agentFlavor === 'codex'
+                const options = isCodexAppServerFlavor(agentFlavor)
                     ? codexReasoningEffortOptions.filter((option) => option.value !== null)
                     : codexReasoningEffortOptions
-                const current = effortAction === 'cycle' && agentFlavor !== 'codex'
+                const current = effortAction === 'cycle' && !isCodexAppServerFlavor(agentFlavor)
                     ? modelReasoningEffort
                     : modelReasoningEffort ?? defaultModelReasoningEffort
                 changeEffort(options, current, handleModelReasoningEffortChange)

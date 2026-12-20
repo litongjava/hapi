@@ -21,6 +21,20 @@ function createQueryClient(): QueryClient {
 }
 
 describe('useCodexModels query scoping', () => {
+    it('loads DCL only through its own machine catalog even for shared sessions', async () => {
+        const getMachineCodexModels = vi.fn(async (_id: string, flavor = 'codex') => ({ success: true, models: [{ id: flavor }] }))
+        const getSessionCodexModels = vi.fn()
+        const api = { getMachineCodexModels, getSessionCodexModels } as unknown as ApiClient
+        const target = { api, machineId: 'machine-1', enabled: true }
+        const options = { wrapper: wrapper(createQueryClient()) }
+        const codex = renderHook(() => useCodexModels(target), options)
+        await waitFor(() => expect(codex.result.current.models[0]?.id).toBe('codex'))
+        const dcl = renderHook(() => useCodexModels({ ...target, flavor: 'dcl', sessionId: 's', preferSession: true }), options)
+        await waitFor(() => expect(dcl.result.current.models[0]?.id).toBe('dcl'))
+        expect(getMachineCodexModels).toHaveBeenCalledWith('machine-1', 'dcl')
+        expect(getSessionCodexModels).not.toHaveBeenCalled()
+    })
+
     it('uses a shared session connection before machine discovery', async () => {
         const getMachineCodexModels = vi.fn()
         const getSessionCodexModels = vi.fn(async () => ({

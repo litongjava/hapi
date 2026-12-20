@@ -154,13 +154,14 @@ struct CatalogTests {
 
     @Test func knownFlavorsMatchAgentFlavorsOrder() {
         #expect(AgentFlavor.knownFlavors.map(\.rawValue) == [
-            "agy", "claude", "codex", "dsh", "copilot", "cursor",
+            "agy", "claude", "codex", "dcl", "dsh", "copilot", "cursor",
             "gemini", "grok", "kimi", "opencode", "pi",
         ])
     }
 
     @Test func creatableFlavorsExcludeOnlyGemini() {
-        #expect(AgentFlavor.creatableFlavors.count == 10)
+        #expect(AgentFlavor.creatableFlavors.count == 11)
+        #expect(AgentFlavor.dcl.permissionModes == [.default, .readOnly, .yolo])
         #expect(!AgentFlavor.creatableFlavors.contains(.gemini))
         #expect(AgentFlavor.creatableFlavors.contains(.claude))
     }
@@ -181,6 +182,7 @@ struct CatalogTests {
         #expect(AgentFlavor.grok.displayLabel == "Grok Build")
         #expect(AgentFlavor.opencode.displayLabel == "OpenCode")
         #expect(AgentFlavor.dsh.displayLabel == "DeepSeek Harness")
+        #expect(AgentFlavor.dcl.displayLabel == "DeepSeek Code")
         #expect(AgentFlavor.other("x").displayLabel == "Unknown")
         #expect(flavorLabel(forFlavor: "pi") == "Pi")
         #expect(flavorLabel(forFlavor: nil) == "Unknown")

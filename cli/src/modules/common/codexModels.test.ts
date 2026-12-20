@@ -42,6 +42,15 @@ describe('listCodexModels cwd', () => {
         await Promise.all(temporaryHomes.splice(0).map(home => rm(home, { recursive: true, force: true })));
     });
 
+    it('keeps DCL model discovery separate from the cached Codex catalog', async () => {
+        listModelsMock.mockResolvedValueOnce({ data: [{ id: 'codex-only' }] })
+            .mockResolvedValueOnce({ data: [{ id: 'deepseek' }] });
+        await listCodexModels();
+        expect((await listCodexModels(false, 'dcl'))[0]?.id).toBe('deepseek');
+        expect((await listCodexModels())[0]?.id).toBe('codex-only');
+        expect(constructorOptions).toEqual([{ cwd: '/neutral-home' }, { cwd: '/neutral-home', flavor: 'dcl' }]);
+    });
+
     it('starts discovery from the user home instead of the caller cwd', async () => {
         listModelsMock.mockResolvedValue({ data: [] });
 

@@ -91,6 +91,7 @@ object PermissionModes {
      */
     fun forFlavor(flavor: String?): List<PermissionMode> = when (flavor) {
         "codex" -> CODEX
+        "dcl" -> listOf(PermissionMode.Default, PermissionMode.ReadOnly, PermissionMode.Yolo)
         "gemini" -> GEMINI
         "kimi" -> GEMINI
         "copilot" -> GEMINI

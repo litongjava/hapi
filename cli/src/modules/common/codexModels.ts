@@ -9,6 +9,7 @@ import { resolveCodexHome } from '@/codex/utils/codexHome';
 import { getErrorMessage } from './rpcResponses';
 
 export interface ListCodexModelsRequest {
+    flavor?: 'codex' | 'dcl';
     includeHidden?: boolean;
 }
 
@@ -130,7 +131,9 @@ async function catalogFingerprint(): Promise<string> {
     return hash.digest('hex');
 }
 
-export async function listCodexModels(includeHidden: boolean = false): Promise<CodexModelSummary[]> {
+export async function listCodexModels(includeHidden: boolean = false, flavor: 'codex' | 'dcl' = 'codex'): Promise<CodexModelSummary[]> {
+    // DCL has independent provider settings. Neither read nor cache by CODEX_HOME.
+    if (flavor === 'dcl') return fetchCodexModelsFromAppServer(includeHidden, flavor);
     const fingerprint = await catalogFingerprint();
     const cached = cache.get(includeHidden);
     if (cached && cached.fingerprint === fingerprint && cached.expiresAt > Date.now()) {
@@ -161,16 +164,16 @@ export async function listCodexModels(includeHidden: boolean = false): Promise<C
     return promise;
 }
 
-async function fetchCodexModelsFromAppServer(includeHidden: boolean): Promise<CodexModelSummary[]> {
+async function fetchCodexModelsFromAppServer(includeHidden: boolean, flavor: 'codex' | 'dcl' = 'codex'): Promise<CodexModelSummary[]> {
     // Model discovery is account-scoped. Never inherit a session/runner cwd:
     // project config or a deleted worktree must not alter or break the catalog.
-    const client = new CodexAppServerClient({ cwd: homedir() });
+    const client = new CodexAppServerClient({ cwd: homedir(), ...(flavor === 'dcl' ? { flavor } : {}) });
 
     try {
         await client.connect();
         await client.initialize({
             clientInfo: {
-                name: 'hapi-codex-models',
+                name: `hapi-${flavor}-models`,
                 version: '1.0.0'
             },
             capabilities: {
@@ -183,7 +186,7 @@ async function fetchCodexModelsFromAppServer(includeHidden: boolean): Promise<Co
             ? response.data.map(normalizeCodexModel).filter((model): model is CodexModelSummary => model !== null)
             : [];
     } catch (error) {
-        throw new Error(getErrorMessage(error, 'Failed to list Codex models'));
+        throw new Error(getErrorMessage(error, `Failed to list ${flavor === 'dcl' ? 'DeepSeek Code' : 'Codex'} models`));
     } finally {
         await client.disconnect().catch(() => undefined);
     }

@@ -34,7 +34,7 @@ vi.mock('@/codex/runCodex', () => ({
     runCodex: runCodexMock
 }))
 
-import { codexCommand } from './codex'
+import { codexCommand, dclCommand } from './codex'
 
 function createCommandContext(commandArgs: string[]) {
     return {
@@ -51,6 +51,33 @@ describe('codexCommand', () => {
         assertCodexLocalSupportedMock.mockClear()
         runCodexMock.mockClear()
     })
+
+    it('launches DeepSeek Code through the shared runtime with DCL options', async () => {
+        const commandArgs = ['resume', 'native-id', '--model', 'deepseek', '--effort', 'HIGH', '--permission-mode', 'read-only']
+        await dclCommand.run({ args: ['dcl', ...commandArgs], commandArgs })
+
+        expect(assertCodexLocalSupportedMock).toHaveBeenCalledWith('dcl')
+        expect(runCodexMock).toHaveBeenCalledWith({
+            flavor: 'dcl', resumeSessionId: 'native-id', model: 'deepseek',
+            modelReasoningEffort: 'high', permissionMode: 'read-only'
+        })
+    })
+
+    it.each(['--service-tier fast', '--collaboration-mode plan', '--permission-mode autoReview'])(
+        'rejects Codex-only DCL options: %s', async (option) => {
+            const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+            const exit = vi.spyOn(process, 'exit').mockImplementation(() => { throw new Error('exit') })
+            try {
+                const commandArgs = option.split(' ')
+                await expect(dclCommand.run({ args: ['dcl', ...commandArgs], commandArgs })).rejects.toThrow('exit')
+                expect(runCodexMock).not.toHaveBeenCalled()
+                expect(error).toHaveBeenCalledWith(expect.any(String), expect.stringContaining(commandArgs[0]))
+            } finally {
+                error.mockRestore()
+                exit.mockRestore()
+            }
+        }
+    )
 
     it('checks Codex version before starting a local session', async () => {
         await codexCommand.run(createCommandContext([]))

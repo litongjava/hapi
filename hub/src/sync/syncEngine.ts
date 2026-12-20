@@ -8,6 +8,7 @@
  */
 
 import { BLOCKED_NOTIFY_STALE_MS, getNativeChatStore, getNativeIdDedupPolicy, getNativeIdRecoverySource, getNativeSessionId, getNativeSessionIdField, getRewindHistoryRestore, getRewindProtocol, getRewindStopPreparation, NativeIdRecovery, type NativeIdRecoverySource, notifyBlockerKey, isBlockedNotifyStatus, type SessionReadStateRequest, isKnownFlavor, isSameNativeIdDedupIdentity, matchesClaudeSessionId, resolveNativeIdDedupIdentity, isLiveLifecycleState, isSteeringSupportedForSession, hasActiveSteeringTurn, MACHINE_CAPABILITIES, type LocalResumeTarget, type NativeSessionIdField, type ResumableSession, type SessionEndReason } from '@hapi/protocol'
+import { Flavors, isCodexAppServerFlavor } from '@hapi/protocol'
 import {
     cliBinaryUpdatedOnDisk,
     isMachineCapabilitySkewed,
@@ -2017,7 +2018,7 @@ export class SyncEngine {
         }
         this.sessionReadyIds.add(payload.sid)
         if (session?.active && session.metadata?.codexResumePending
-            && session.metadata.codexResumePending.nativeSessionId === session.metadata.codexSessionId) {
+            && session.metadata.codexResumePending.nativeSessionId === getNativeSessionId(session.metadata, session.metadata.flavor)) {
             this.writeCodexResumePending(session.id, session.namespace, undefined)
         }
         if (session?.metadata?.piResumeAttempt) {
@@ -3721,7 +3722,7 @@ export class SyncEngine {
     private async reconcileCodexResume(session: Session): Promise<boolean> {
         const pending = session.metadata?.codexResumePending
         if (!pending) return true
-        if (session.active && this.sessionReadyIds.has(session.id) && session.metadata?.codexSessionId === pending.nativeSessionId) {
+        if (session.active && this.sessionReadyIds.has(session.id) && getNativeSessionId(session.metadata, session.metadata?.flavor) === pending.nativeSessionId) {
             this.writeCodexResumePending(session.id, session.namespace, undefined)
             return true
         }
@@ -4405,7 +4406,7 @@ export class SyncEngine {
             )
         }
         const nativeIdField = getNativeSessionIdField(flavor)
-        if (flavor === 'codex') {
+        if (isCodexAppServerFlavor(flavor)) {
             childMetadata[nativeIdField] = rpcResult.nativeSessionId
         } else if (flavor === 'opencode') {
             childMetadata.opencodeHistoryCheckpoint = rpcResult.opencodeHistoryCheckpoint
@@ -5411,14 +5412,18 @@ export class SyncEngine {
 
     private async validateSharedChild(source: Session, id: string, nativeId?: string): Promise<Session | null> {
         if (!source.metadata?.capabilities?.concurrentClients || id === source.id) return null
+        const flavor = source.metadata.flavor
+        if (!isCodexAppServerFlavor(flavor)) return null
         const deadline = Date.now() + 5_000
         do {
             const child = this.sessionCache.refreshSession(id)
+            const childNativeId = getNativeSessionId(child?.metadata, flavor)
             if (child && child.namespace === source.namespace
+                && child.metadata?.flavor === flavor
                 && child.metadata?.machineId === source.metadata.machineId
                 && child.metadata?.hostPid === source.metadata.hostPid
                 && child.metadata?.capabilities?.concurrentClients
-                && child.metadata.codexSessionId && (!nativeId || child.metadata.codexSessionId === nativeId)) return child
+                && childNativeId && (!nativeId || childNativeId === nativeId)) return child
             await new Promise(resolve => setTimeout(resolve, 50))
         } while (Date.now() < deadline)
         return null
@@ -6844,11 +6849,14 @@ export class SyncEngine {
         }
 
         const metadataPermissionMode = session.metadata?.preferredPermissionMode
-        const preferredPermissionMode = metadataPermissionMode === 'yolo' && opts?.permissionMode === 'default'
+        const preferredPermissionMode = flavor !== 'dcl' && metadataPermissionMode === 'yolo' && opts?.permissionMode === 'default'
             ? metadataPermissionMode
             : opts?.permissionMode
                 ?? session.permissionMode
                 ?? metadataPermissionMode
+        if (flavor === 'dcl' && preferredPermissionMode && !Flavors.dcl.allowsLaunchPermissionMode(preferredPermissionMode)) {
+            return { type: 'error', message: 'Unsupported DeepSeek Code permission mode', code: 'resume_failed' }
+        }
         const resumedStartingMode =
             (session.agentState as { startingMode?: 'local' | 'remote' | 'pty' } | null)?.startingMode === 'pty'
                 ? 'pty'
@@ -6898,7 +6906,7 @@ export class SyncEngine {
                 }
             }
 
-            if (flavor === 'codex' && resumeToken) {
+            if (isCodexAppServerFlavor(flavor) && resumeToken) {
                 this.sessionReadyIds.delete(access.sessionId)
                 this.writeCodexResumePending(access.sessionId, namespace, { machineId: targetMachine.id, nativeSessionId: resumeToken })
             }
@@ -6922,7 +6930,7 @@ export class SyncEngine {
             )
 
             if (spawnResult.type !== 'success') {
-                if (flavor === 'codex' && resumeToken) {
+                if (isCodexAppServerFlavor(flavor) && resumeToken) {
                     if (spawnResult.childStarted === false) this.writeCodexResumePending(access.sessionId, namespace, undefined)
                     else return { type: 'error', message: spawnResult.message, code: 'resume_failed', rollbackSafe: false }
                 }
@@ -8084,8 +8092,8 @@ export class SyncEngine {
         ) as RpcListClaudeModelsResponse
     }
 
-    async listCodexModelsForMachine(machineId: string): Promise<RpcListCodexModelsResponse> {
-        return await this.rpcGateway.listCodexModelsForMachine(machineId)
+    async listCodexModelsForMachine(machineId: string, flavor?: 'codex' | 'dcl'): Promise<RpcListCodexModelsResponse> {
+        return await this.rpcGateway.listCodexModelsForMachine(machineId, flavor)
     }
 
     async listOpencodeModelVariantsForMachine(machineId: string, cwd?: string | null): Promise<RpcListOpencodeModelVariantsResponse> {

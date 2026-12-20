@@ -1,13 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import { resolveCodexCommand, type CodexCommand } from '../utils/codexExecutable';
+import { resolveCodexCommand, resolveDclCommand, type CodexCommand } from '../utils/codexExecutable';
 import { parseCodexCliOverrides, stripCodexCliOverrides } from '../utils/codexCliOverrides';
 import { resolveCodexPermissionModeConfig } from '../utils/permissionModeConfig';
 import { resolveModelCatalogArgs } from '../utils/modelCatalog';
 import type { CodexAppServerClient } from '../codexAppServerClient';
 
 export const SharedLaunchSchema = z.object({
+    flavor: z.enum(['codex', 'dcl']).optional(),
     startedBy: z.enum(['runner', 'terminal']).optional(),
     codexArgs: z.array(z.string()).optional(),
     permissionMode: z.enum(['default', 'read-only', 'autoReview', 'yolo']).optional(),
@@ -32,7 +33,9 @@ export function takeReservedSessionId(options: SharedLaunchOptions): string | un
 }
 
 /** Resolve once: a desktop server and a different PATH TUI are never mixed. */
-export function resolveSharedCodex(): CodexCommand {
+export function resolveSharedCodex(flavor: SharedLaunchOptions['flavor'] = 'codex'): CodexCommand {
+    // DCL has its own release cycle. Probe the protocol, not a Codex version string.
+    if (flavor === 'dcl') return resolveDclCommand();
     const command = resolveCodexCommand();
     const version = execFileSync(command.command, [...command.args, '--version'], {
         encoding: 'utf8', timeout: 10_000, windowsHide: true
@@ -47,6 +50,17 @@ export function sharedLaunchConfig(options: SharedLaunchOptions, cwd: string): {
     cwd: string; serverArgs: string[]; tuiArgs: string[]; threadParams: Record<string, unknown>;
 } {
     const args = options.codexArgs ?? [];
+    if (options.flavor === 'dcl') {
+        if (args.length || options.serviceTier || options.collaborationMode || options.permissionMode === 'autoReview') {
+            throw new Error('DeepSeek Code accepts model, effort and permission mode, not Codex overrides');
+        }
+        const { approvalPolicy, sandbox } = resolveCodexPermissionModeConfig(options.permissionMode ?? 'default');
+        return { cwd: resolve(cwd), serverArgs: [], tuiArgs: [], threadParams: {
+            approvalPolicy, sandbox,
+            ...(options.model ? { model: options.model } : {}),
+            ...(options.modelReasoningEffort ? { effort: dclEffort(options.modelReasoningEffort) } : {})
+        } };
+    }
     const serverArgs: string[] = [];
     let tuiArgs: string[] = [];
     const config: Record<string, unknown> = {};
@@ -153,14 +167,22 @@ export function sharedLaunchConfig(options: SharedLaunchOptions, cwd: string): {
     };
 }
 
+export function dclEffort(value: string): string {
+    if (value === 'off') return 'none';
+    if (!['none', 'low', 'medium', 'high', 'xhigh', 'max'].includes(value)) throw new Error(`Invalid DeepSeek Code effort: ${value}`);
+    return value;
+}
+
 export async function initializeSharedClient(client: CodexAppServerClient): Promise<void> {
     await client.connect();
     await client.initialize({ clientInfo: { name: 'hapi', title: 'HAPI', version: '1' }, capabilities: { experimentalApi: true } });
 }
 
 /** Invalid IDs only: no probes may create turns, mutate threads or call a model. */
-export async function checkSharedCapabilities(client: Pick<CodexAppServerClient, 'supportsMethod'>): Promise<void> {
+export async function checkSharedCapabilities(client: Pick<CodexAppServerClient, 'supportsMethod'>, flavor?: SharedLaunchOptions['flavor']): Promise<void> {
     for (const method of ['thread/queue/list', 'thread/queue/add', 'thread/queue/update', 'thread/queue/delete', 'thread/queue/start', 'turn/steer', 'thread/settings/update', 'thread/metadata/update', 'thread/fork', 'thread/turns/list']) {
-        if (!await client.supportsMethod(method)) throw new Error(`Codex lacks ${method}; upgrade to a compatible >= 0.154.0 build`);
+        if (!await client.supportsMethod(method)) throw new Error(flavor === 'dcl'
+            ? `DeepSeek Code lacks ${method}; upgrade dcl to a build with shared app-server support`
+            : `Codex lacks ${method}; upgrade to a compatible >= 0.154.0 build`);
     }
 }

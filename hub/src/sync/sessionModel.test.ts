@@ -3598,6 +3598,34 @@ describe('session model', () => {
         }
     })
 
+    it('resumes DCL with its own native id and respects an explicit downgrade from YOLO', async () => {
+        const engine = new SyncEngine(new Store(':memory:'), {} as never, new RpcRegistry(), { broadcast() {} } as never)
+        try {
+            const metadata = { path: '/tmp/project', host: 'localhost', machineId: 'machine-1' }
+            const codex = engine.getOrCreateSession('codex', { ...metadata, flavor: 'codex', codexSessionId: 'same' }, null, 'default')
+            const dcl = engine.getOrCreateSession('dcl', {
+                ...metadata, flavor: 'dcl', dclSessionId: 'same', codexSessionId: 'stale', preferredPermissionMode: 'yolo'
+            }, null, 'default')
+            expect(dcl.id).not.toBe(codex.id)
+            expect(engine.resolveLocalResumeTarget(dcl.id, 'default')).toMatchObject({
+                type: 'success', target: { flavor: 'dcl', agentSessionId: 'same' }
+            })
+            engine.getOrCreateMachine('machine-1', { host: 'localhost', platform: 'linux', happyCliVersion: '0.1.0' }, null, 'default')
+            engine.handleMachineAlive({ machineId: 'machine-1', time: Date.now() })
+            let captured: unknown[] = []
+            ;(engine as any).rpcGateway.spawnSession = async (...args: unknown[]) => {
+                captured = args
+                return { type: 'success', sessionId: dcl.id }
+            }
+            ;(engine as any).waitForSessionActive = async () => true
+            expect(await engine.resumeSession(dcl.id, 'default', { permissionMode: 'default' }))
+                .toEqual({ type: 'success', sessionId: dcl.id })
+            expect([captured[2], captured[8], captured[10], captured[12]]).toEqual(['dcl', 'same', 'default', dcl.id])
+        } finally {
+            engine.stop()
+        }
+    })
+
     it('passes the DSH native session id to the runner on resume', async () => {
         const store = new Store(':memory:')
         const engine = new SyncEngine(

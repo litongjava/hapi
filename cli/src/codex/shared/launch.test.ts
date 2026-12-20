@@ -5,6 +5,16 @@ import { parseCodexCliOverrides } from '../utils/codexCliOverrides';
 import { resolveCodexPermissionModeConfig } from '../utils/permissionModeConfig';
 
 describe('shared launch configuration', () => {
+    it('passes DCL settings through the protocol without Codex flags or model catalogs', () => {
+        expect(sharedLaunchConfig({ flavor: 'dcl', model: 'local', modelReasoningEffort: 'off' }, '.')).toEqual({
+            cwd: resolve('.'), serverArgs: [], tuiArgs: [],
+            threadParams: { model: 'local', effort: 'none', approvalPolicy: 'on-request', sandbox: 'workspace-write' }
+        });
+        expect(sharedLaunchConfig({ flavor: 'dcl', permissionMode: 'read-only' }, '.').threadParams)
+            .toEqual({ approvalPolicy: 'never', sandbox: 'read-only' });
+        expect(() => sharedLaunchConfig({ flavor: 'dcl', codexArgs: ['--yolo'] }, '.')).toThrow();
+        expect(() => sharedLaunchConfig({ flavor: 'dcl', permissionMode: 'autoReview' }, '.')).toThrow();
+    });
     it.each(['default', 'read-only', 'yolo'] as const)('keeps explicit %s authoritative over native permission flags', permissionMode => {
         for (const flags of [
             ['--yolo'], ['--dangerously-bypass-approvals-and-sandbox'], ['--full-auto'],
